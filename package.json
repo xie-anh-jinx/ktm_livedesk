@@ -1,0 +1,10 @@
+{
+  "name": "livedesk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows Live Wallpaper native berbasis Tauri v2 dengan karakter interaktif Reachy Mini",
+  "scripts": {
+    "dev": "cargo tauri dev",
+    "build": "cargo tauri build"
+  }
+}

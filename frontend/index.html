@@ -1,0 +1,1716 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reachy Mini — Live Desktop Interaktif (Musik & Kursor)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Font: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        .font-mono-tech { font-family: 'JetBrains Mono', monospace; }
+
+        /* Tema Wallpaper Live Desktop */
+        body.wp-aurora {
+            background: radial-gradient(circle at 20% 25%, #1e1b4b 0%, #090d1a 55%, #020617 100%);
+            color: #f8fafc;
+        }
+        body.wp-midnight {
+            background: radial-gradient(circle at 50% 40%, #1e293b 0%, #0b1120 75%);
+            color: #f8fafc;
+        }
+        body.wp-synth {
+            background: radial-gradient(circle at 75% 20%, #3b0764 0%, #0f172a 55%, #09090b 100%);
+            color: #f8fafc;
+        }
+        body.wp-daylight {
+            background: radial-gradient(circle at 50% 30%, #f8fafc 0%, #dbeafe 70%, #bfdbfe 100%);
+            color: #0f172a;
+        }
+
+        /* Aura cahaya lembut di belakang robot (bereaksi terhadap musik) */
+        #ambient-aura {
+            transition: background 0.6s ease, transform 0.08s linear, opacity 0.3s ease;
+            filter: blur(75px);
+        }
+
+        /* Animasi efek ripple saat desktop diklik */
+        @keyframes clickRipple {
+            0% {
+                transform: translate(-50%, -50%) scale(0.15);
+                opacity: 0.75;
+            }
+            100% {
+                transform: translate(-50%, -50%) scale(1.8);
+                opacity: 0;
+            }
+        }
+        .desktop-ripple {
+            position: fixed;
+            width: 90px;
+            height: 90px;
+            border-radius: 9999px;
+            border: 2px solid rgba(56, 189, 248, 0.75);
+            pointer-events: none;
+            z-index: 15;
+            animation: clickRipple 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        /* Animasi not balok melayang saat bot menyanyi */
+        @keyframes floatNote {
+            0% {
+                transform: translate(0, 0) scale(0.6) rotate(-10deg);
+                opacity: 0;
+            }
+            20% {
+                opacity: 1;
+            }
+            100% {
+                transform: translate(var(--tx, 18px), -110px) scale(1.25) rotate(14deg);
+                opacity: 0;
+            }
+        }
+        .music-note-particle {
+            position: absolute;
+            pointer-events: none;
+            font-weight: 700;
+            text-shadow: 0 0 14px currentColor;
+            animation: floatNote 1.8s ease-out forwards;
+        }
+
+        /* Dock kontrol bawah yang auto-dim agar bersih seperti Live Desktop */
+        .desktop-dock {
+            opacity: 0.62;
+            transition: opacity 0.25s ease, transform 0.25s ease;
+        }
+        .desktop-dock:hover,
+        .desktop-dock:focus-within,
+        .desktop-dock.active-audio {
+            opacity: 1;
+        }
+
+        /* Toast nama ekspresi saat klik desktop */
+        @keyframes toastPop {
+            0% { opacity: 0; transform: translate(-50%, 8px) scale(0.95); }
+            15% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+            85% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -6px) scale(0.97); }
+        }
+        .toast-anim {
+            animation: toastPop 1.8s ease forwards;
+        }
+
+        /* Kartu Judul Lagu & Lirik Melayang */
+        #now-playing-card {
+            transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        @keyframes spinVinyl {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .vinyl-spin {
+            animation: spinVinyl 4s linear infinite;
+        }
+        @keyframes lyricFadeIn {
+            0% { opacity: 0; transform: translateY(6px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        .lyric-pop {
+            animation: lyricFadeIn 0.35s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="wp-aurora transition-colors duration-500">
+
+    <!-- LAYER LATAR PARTIKEL & VISUALIZER BINTANG/SPEKTRUM RINGAN -->
+    <canvas id="bg-canvas" class="fixed inset-0 w-full h-full pointer-events-none z-0"></canvas>
+
+    <!-- AURA CAHAYA REAKTIF DI BELAKANG ROBOT -->
+    <div class="fixed inset-0 flex items-center justify-center pointer-events-none z-0">
+        <div id="ambient-aura" class="w-80 h-80 sm:w-[440px] sm:h-[440px] rounded-full opacity-35" style="background: radial-gradient(circle, #38bdf8 0%, transparent 70%);"></div>
+    </div>
+
+    <!-- AREA INTERAKSI LIVE DESKTOP PENUH (Klik di mana saja untuk ganti animasi) -->
+    <div id="desktop-surface" class="relative z-10 w-full h-full flex flex-col items-center justify-between p-5 sm:p-8 cursor-pointer">
+
+        <!-- BARIS ATAS: JAM DESKTOP MINIMALIS & STATUS MUSIK -->
+        <header id="desktop-clock-area" class="w-full flex items-start justify-between pointer-events-none">
+            <!-- Jam & Tanggal Live Desktop -->
+            <div class="leading-tight">
+                <div id="clock-time" class="text-4xl sm:text-5xl font-light tracking-tight font-mono-tech drop-shadow-md">20:17</div>
+                <div id="clock-date" class="text-xs sm:text-sm opacity-70 mt-1 font-medium tracking-wide">Sabtu, 12 Desember 2026</div>
+            </div>
+
+            <!-- Badge Status Bot (Siaga / Menyanyi / Nama Ekspresi) -->
+            <div class="flex flex-col items-end gap-1.5">
+                <div id="mode-pill" class="px-3.5 py-1.5 rounded-full bg-slate-900/65 backdrop-blur-md border border-white/15 text-slate-100 text-xs font-medium flex items-center gap-2 shadow-lg">
+                    <span id="mode-dot" class="w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]"></span>
+                    <span id="mode-label">Normal · Klik Desktop untuk Ganti</span>
+                </div>
+                <div id="audio-meter-badge" class="hidden px-3 py-1 rounded-full bg-emerald-500/20 backdrop-blur-md border border-emerald-400/40 text-emerald-200 text-[11px] font-mono-tech flex items-center gap-2">
+                    <span class="animate-pulse">🎵</span>
+                    <span id="audio-source-label">Mendengarkan Musik...</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- TENGAH: KARAKTER REACHY MINI 2D RINGAN (MENGIKUTI KURSOR & MENYANYI) -->
+        <main class="relative flex-1 w-full flex flex-col items-center justify-center pointer-events-none">
+            <!-- Kontainer Partikel Not Musik -->
+            <div id="notes-container" class="absolute inset-0 flex items-center justify-center pointer-events-none overflow-visible"></div>
+
+            <!-- Wrapper SVG Kepala Reachy Mini -->
+            <div id="robot-stage" class="relative w-72 h-56 sm:w-96 sm:h-72 md:w-[440px] md:h-[330px] flex items-center justify-center">
+                <!-- SVG Vektor Kepala Reachy Mini 2D Ringan -->
+                <svg id="reachy-svg" viewBox="0 0 420 315" class="w-full h-full overflow-visible drop-shadow-[0_24px_38px_rgba(0,0,0,0.5)]">
+                    <defs>
+                        <!-- Gradien Cangkang Putih ABS -->
+                        <linearGradient id="absWhite" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#ffffff"/>
+                            <stop offset="55%" stop-color="#e2e8f0"/>
+                            <stop offset="100%" stop-color="#cbd5e1"/>
+                        </linearGradient>
+                        <!-- Gradien Visor Hitam Glossy -->
+                        <linearGradient id="visorGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#0f172a"/>
+                            <stop offset="45%" stop-color="#020617"/>
+                            <stop offset="100%" stop-color="#111827"/>
+                        </linearGradient>
+                        <!-- Kilau kaca visor -->
+                        <linearGradient id="visorShine" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24"/>
+                            <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+                        </linearGradient>
+                        <!-- Gradien Logam Aluminium / Steel -->
+                        <linearGradient id="metalGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stop-color="#475569"/>
+                            <stop offset="50%" stop-color="#cbd5e1"/>
+                            <stop offset="100%" stop-color="#334155"/>
+                        </linearGradient>
+                        <!-- Efek Glow OLED Mata & Mulut -->
+                        <filter id="oledGlow" x="-30%" y="-30%" width="160%" height="160%">
+                            <feGaussianBlur stdDeviation="4.5" result="blur"/>
+                            <feMerge>
+                                <feMergeNode in="blur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                        <!-- Clip Path area dalam visor -->
+                        <clipPath id="visorClip">
+                            <rect x="96" y="136" width="228" height="122" rx="54"/>
+                        </clipPath>
+                    </defs>
+
+                    <!-- Bayangan Melayang Dinamis di Bawah Kepala -->
+                    <ellipse id="floor-shadow" cx="210" cy="302" rx="86" ry="11" fill="#000000" opacity="0.34"/>
+
+                    <!-- GRUP KEPALA (Translasi, Rotasi & Beat Bounce) -->
+                    <g id="head-group" transform="translate(0, 0)">
+
+                        <!-- ANTENA KIRI -->
+                        <g id="antenna-left" transform="translate(110, 128) rotate(0)">
+                            <ellipse cx="0" cy="0" rx="11" ry="8" fill="#1e293b"/>
+                            <path d="M0 -4 Q-16 -44 -22 -84" fill="none" stroke="url(#metalGrad)" stroke-width="6.5" stroke-linecap="round"/>
+                            <circle id="ant-tip-l" cx="-22" cy="-86" r="11" fill="#f97316"/>
+                            <circle cx="-25" cy="-90" r="3.5" fill="#ffedd5" opacity="0.75"/>
+                        </g>
+
+                        <!-- ANTENA KANAN -->
+                        <g id="antenna-right" transform="translate(310, 128) rotate(0)">
+                            <ellipse cx="0" cy="0" rx="11" ry="8" fill="#1e293b"/>
+                            <path d="M0 -4 Q16 -44 22 -84" fill="none" stroke="url(#metalGrad)" stroke-width="6.5" stroke-linecap="round"/>
+                            <circle id="ant-tip-r" cx="22" cy="-86" r="11" fill="#f97316"/>
+                            <circle cx="19" cy="-90" r="3.5" fill="#ffedd5" opacity="0.75"/>
+                        </g>
+
+                        <!-- HEADPHONE MUSIK (Muncul halus saat mode menyanyi aktif) -->
+                        <g id="music-headphones" opacity="0" style="transition: opacity 0.35s ease;">
+                            <path d="M74 188 C74 88 346 88 346 188" fill="none" stroke="#1e293b" stroke-width="11" stroke-linecap="round"/>
+                            <path d="M74 188 C74 88 346 88 346 188" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+                            <!-- Earcup Kiri -->
+                            <rect x="58" y="160" width="22" height="62" rx="11" fill="#0f172a" stroke="#38bdf8" stroke-width="2.5"/>
+                            <!-- Earcup Kanan -->
+                            <rect x="340" y="160" width="22" height="62" rx="11" fill="#0f172a" stroke="#f472b6" stroke-width="2.5"/>
+                        </g>
+
+                        <!-- CANGKANG KEPALA KAPSUL PUTIH -->
+                        <rect x="76" y="108" width="268" height="174" rx="84" fill="url(#absWhite)" stroke="#cbd5e1" stroke-width="2"/>
+                        <!-- Highlight Atas Kepala -->
+                        <path d="M140 120 Q210 110 280 120" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity="0.75"/>
+
+                        <!-- 4 Titik Mic Array Atas -->
+                        <g fill="#64748b" opacity="0.55">
+                            <circle cx="182" cy="116" r="2.2"/>
+                            <circle cx="200" cy="114" r="2.2"/>
+                            <circle cx="220" cy="114" r="2.2"/>
+                            <circle cx="238" cy="116" r="2.2"/>
+                        </g>
+
+                        <!-- GRUP WAJAH & VISOR PARALLAX (Bergeser halus mengikuti kursor untuk efek 2.5D) -->
+                        <g id="visor-parallax" transform="translate(0, 0)">
+                            <!-- VISOR HITAM GLOSSY -->
+                            <rect x="94" y="134" width="232" height="126" rx="56" fill="url(#visorGrad)" stroke="#334155" stroke-width="3"/>
+
+                            <!-- Kilau Kaca Atas Visor -->
+                            <path d="M126 142 L294 142 C308 142 316 154 316 168 C264 178 156 178 104 168 C104 154 112 142 126 142 Z" fill="url(#visorShine)"/>
+
+                            <!-- Kamera Wide-Angle Kecil (Sony IMX708) di Atas Tengah Visor -->
+                            <g transform="translate(210, 146)">
+                                <circle cx="0" cy="0" r="6.5" fill="#1e293b" stroke="#475569" stroke-width="1.2"/>
+                                <circle cx="0" cy="0" r="3.5" fill="#0c4a6e"/>
+                                <circle cx="-1.2" cy="-1.2" r="1.2" fill="#7dd3fc" opacity="0.9"/>
+                            </g>
+
+                            <!-- LAYAR WAJAH OLED (MATA, PIPI, MULUT, EFEK) -->
+                            <g id="face-oled" clip-path="url(#visorClip)" filter="url(#oledGlow)">
+                                <!-- Pipi Merona (Blush) -->
+                                <g id="face-blush" opacity="0">
+                                    <ellipse cx="132" cy="214" rx="16" ry="8" fill="#f472b6" opacity="0.6"/>
+                                    <ellipse cx="288" cy="214" rx="16" ry="8" fill="#f472b6" opacity="0.6"/>
+                                </g>
+
+                                <!-- Kontainer Dinamis Mata, Mulut & Efek Tambahan -->
+                                <g id="eyes-layer"></g>
+                                <g id="mouth-layer"></g>
+                                <g id="fx-layer"></g>
+                            </g>
+
+                            <!-- Indikator LED Dagu Halus -->
+                            <rect id="chin-led" x="184" y="267" width="52" height="7" rx="3.5" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5" opacity="0.88"/>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+
+            <!-- KARTU JUDUL LAGU & LIRIK TERSINKRONISASI (Muncul otomatis saat musik aktif) -->
+            <div id="now-playing-card" class="mt-2 max-w-md w-[90%] sm:w-auto px-4 py-2.5 rounded-2xl bg-slate-900/75 backdrop-blur-xl border border-white/15 shadow-2xl text-center opacity-0 translate-y-3 pointer-events-none">
+                <div class="flex items-center justify-center gap-2.5">
+                    <span id="np-vinyl" class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-gradient-to-tr from-sky-500 to-fuchsia-500 text-[11px] shadow-md vinyl-spin flex-shrink-0">💿</span>
+                    <div class="text-left leading-tight min-w-0">
+                        <div id="np-title" class="text-xs sm:text-sm font-semibold text-white truncate max-w-[230px] sm:max-w-[300px]">Reachy Lo-Fi Groove</div>
+                        <div id="np-artist" class="text-[10px] text-sky-300/90 font-mono-tech truncate">Web3Radio Synth · Live Desktop</div>
+                    </div>
+                </div>
+                <div class="mt-1.5 pt-1.5 border-t border-white/10">
+                    <div id="np-lyric" class="text-xs sm:text-[13px] font-medium text-slate-100/95 tracking-wide min-h-[1.25rem]">
+                        ♪ Mendengarkan irama musik... ♪
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- TOAST NOTIFIKASI EKSPRESI SAAT DESKTOP DIKLIK -->
+        <div id="toast-box" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-30 pointer-events-none hidden">
+            <div id="toast-text" class="px-4 py-1.5 rounded-full bg-slate-900/85 backdrop-blur-md border border-sky-400/40 text-sky-200 text-xs font-medium shadow-xl"></div>
+        </div>
+
+        <!-- DOCK KONTROL BAWAH MINIMALIS (Tidak memicu ganti animasi saat tombol dock diklik) -->
+        <footer id="control-dock" class="desktop-dock z-20 flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-2xl bg-slate-900/75 backdrop-blur-xl border border-white/15 shadow-2xl text-slate-100 text-xs">
+            <!-- Sumber Musik 1: Demo Beat Sintetis Bawaan -->
+            <button id="btn-demo-music" title="Putar musik demo bawaan untuk langsung melihat bot menyanyi" class="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-sky-500/25 border border-white/10 hover:border-sky-400/50 transition flex items-center gap-1.5 font-medium">
+                <span>🎵</span><span id="demo-music-label">Demo Musik</span>
+            </button>
+
+            <!-- Sumber Musik 2: Dengar Musik dari Speaker / Mic Laptop -->
+            <button id="btn-mic-music" title="Dengarkan musik yang diputar di sekitar / speaker laptop lewat mikrofon" class="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-emerald-500/25 border border-white/10 hover:border-emerald-400/50 transition flex items-center gap-1.5 font-medium">
+                <span>🎙️</span><span>Dengar Mic</span>
+            </button>
+
+            <!-- Sumber Musik 3: Tangkap Audio Sistem / Tab Browser -->
+            <button id="btn-sys-audio" title="Tangkap audio langsung dari tab YouTube / Spotify / Sistem" class="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-fuchsia-500/25 border border-white/10 hover:border-fuchsia-400/50 transition flex items-center gap-1.5 font-medium">
+                <span>🖥️</span><span class="hidden sm:inline">Audio Sistem</span>
+            </button>
+
+            <!-- Sumber Musik 4: Putar File MP3/WAV Lokal -->
+            <label title="Pilih file musik (MP3/WAV) dari laptop" class="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-amber-500/25 border border-white/10 hover:border-amber-400/50 transition flex items-center gap-1.5 font-medium cursor-pointer">
+                <span>📂</span><span class="hidden sm:inline">File MP3</span>
+                <input id="file-audio-input" type="file" accept="audio/*" class="hidden">
+            </label>
+
+            <!-- Muat File Lirik .LRC (Opsional untuk sinkronisasi lirik MP3) -->
+            <label title="Muat file lirik tersinkronisasi (.lrc) untuk lagu MP3" class="px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-indigo-500/25 border border-white/10 hover:border-indigo-400/50 transition flex items-center gap-1 font-medium cursor-pointer">
+                <span>📝</span><span class="hidden md:inline">Lirik .LRC</span>
+                <input id="file-lrc-input" type="file" accept=".lrc,.txt" class="hidden">
+            </label>
+
+            <div class="w-px h-5 bg-white/15 mx-0.5 hidden sm:block"></div>
+
+            <!-- Timer Auto-Sleep saat Kursor Diam -->
+            <button id="btn-autosleep" title="Atur waktu tidur otomatis saat kursor diam (2m / 5m / 15d Uji / Off)" class="px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-white/10 transition flex items-center gap-1 font-mono-tech text-[11px]">
+                <span>😴</span><span id="autosleep-label">2m</span>
+            </button>
+
+            <!-- Ganti Tema Wallpaper -->
+            <button id="btn-wallpaper" title="Ganti tema latar Live Desktop" class="px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-white/10 transition flex items-center gap-1">
+                <span id="wp-icon">🌌</span><span class="hidden md:inline">Tema</span>
+            </button>
+
+            <!-- Toggle Suara Efek Klik -->
+            <button id="btn-sfx" title="Efek suara robot saat klik desktop" class="px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-white/10 transition">
+                <span id="sfx-icon">🔊</span>
+            </button>
+
+            <!-- Sembunyikan UI (Mode Wallpaper Murni, tekan H untuk tampilkan lagi) -->
+            <button id="btn-clean-mode" title="Sembunyikan tombol (Tekan tombol H untuk memunculkan lagi)" class="px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-white/10 transition">
+                👁️
+            </button>
+        </footer>
+    </div>
+
+    <!-- Elemen Audio tersembunyi untuk pemutaran file MP3 lokal -->
+    <audio id="local-audio-player" loop class="hidden"></audio>
+
+    <script>
+        // =========================================================================
+        // REACHY MINI — LIVE DESKTOP INTERAKTIF (2D SVG RINGAN)
+        // Fitur Lengkap:
+        // 1. Klik di mana saja pada desktop -> mengganti animasi/ekspresi bot
+        // 2. Deteksi musik (Demo Beat, Mic, System Audio, MP3 + .LRC, Lively/WASAPI)
+        //    -> Bot menyanyi otomatis + Kartu Now Playing & Lirik Tersinkronisasi
+        // 3. Pelacakan kursor 2.5D halus pada kepala, visor wajah, dan mata
+        // 4. Auto-Sleep saat kursor diam (2m / 5m / 15d uji cepat / Off)
+        // 5. Integrasi native Tauri v2 (WorkerW, global cursor/click/idle, WASAPI, SMTC)
+        // =========================================================================
+
+        const isTauriEnv = Boolean(window.__TAURI__);
+
+        // Referensi Elemen DOM
+        const desktopSurface = document.getElementById('desktop-surface');
+        const controlDock = document.getElementById('control-dock');
+        const headGroup = document.getElementById('head-group');
+        const visorParallax = document.getElementById('visor-parallax');
+        const antennaLeft = document.getElementById('antenna-left');
+        const antennaRight = document.getElementById('antenna-right');
+        const antTipL = document.getElementById('ant-tip-l');
+        const antTipR = document.getElementById('ant-tip-r');
+        const floorShadow = document.getElementById('floor-shadow');
+        const chinLed = document.getElementById('chin-led');
+        const musicHeadphones = document.getElementById('music-headphones');
+        const eyesLayer = document.getElementById('eyes-layer');
+        const mouthLayer = document.getElementById('mouth-layer');
+        const fxLayer = document.getElementById('fx-layer');
+        const faceBlush = document.getElementById('face-blush');
+        const ambientAura = document.getElementById('ambient-aura');
+        const notesContainer = document.getElementById('notes-container');
+        const modeDot = document.getElementById('mode-dot');
+        const modeLabel = document.getElementById('mode-label');
+        const audioMeterBadge = document.getElementById('audio-meter-badge');
+        const audioSourceLabel = document.getElementById('audio-source-label');
+        const toastBox = document.getElementById('toast-box');
+        const toastText = document.getElementById('toast-text');
+        const nowPlayingCard = document.getElementById('now-playing-card');
+        const npTitleEl = document.getElementById('np-title');
+        const npArtistEl = document.getElementById('np-artist');
+        const npLyricEl = document.getElementById('np-lyric');
+        const localAudioPlayer = document.getElementById('local-audio-player');
+        const bgCanvas = document.getElementById('bg-canvas');
+        const bgCtx = bgCanvas.getContext('2d');
+
+        // Daftar 14 Ekspresi yang Berputar Saat Desktop Diklik
+        const EXPRESSIONS = [
+            { id: 'normal',    name: 'Siaga (Normal)',    emoji: '🙂', color: '#38bdf8' },
+            { id: 'happy',     name: 'Senang',            emoji: '😄', color: '#34d399' },
+            { id: 'wink',      name: 'Mengedip Jenaka',   emoji: '😜', color: '#38bdf8' },
+            { id: 'love',      name: 'Jatuh Cinta',       emoji: '😍', color: '#f472b6' },
+            { id: 'curious',   name: 'Penasaran',         emoji: '🧐', color: '#fbbf24' },
+            { id: 'laugh',     name: 'Tertawa Lepas',     emoji: '🤣', color: '#34d399' },
+            { id: 'cool',      name: 'Santai & Keren',    emoji: '😎', color: '#22d3ee' },
+            { id: 'surprised', name: 'Terkejut',          emoji: '😲', color: '#facc15' },
+            { id: 'dance',     name: 'Mode Pesta Neon',   emoji: '🕺', color: '#a855f7' },
+            { id: 'dizzy',     name: 'Pusing Berputar',   emoji: '😵', color: '#c084fc' },
+            { id: 'nod',       name: 'Mengangguk Setuju', emoji: '👍', color: '#38bdf8' },
+            { id: 'angry',     name: 'Kesal',             emoji: '😡', color: '#ef4444' },
+            { id: 'sad',       name: 'Sedih',             emoji: '😢', color: '#60a5fa' },
+            { id: 'sleep',     name: 'Mengantuk / Tidur', emoji: '😴', color: '#94a3b8' }
+        ];
+
+        // State Global Live Desktop
+        const state = {
+            exprIndex: 0,
+            expression: 'normal',
+            blush: 0,
+            sfxEnabled: true,
+            cleanMode: false,
+            dockHidden: false,
+            isPaused: false,
+            tauriManagedIdle: false,
+            wpIdx: 0,
+
+            // Pelacakan Kursor Halus
+            cursorTargetX: 0,
+            cursorTargetY: 0,
+            cursorX: 0,
+            cursorY: 0,
+
+            // Transformasi Kepala & Antena
+            headX: 0,
+            headY: 0,
+            headRot: 0,
+            antL: 0,
+            antR: 0,
+            clickBounce: 0,
+
+            // Kedipan Mata Otomatis
+            blinkVal: 0,
+            isBlinking: false,
+            blinkPhase: 0,
+            nextBlink: 2.4,
+
+            // Auto-Sleep saat Kursor Diam
+            idleSeconds: 0,
+            autoSleepOptionIdx: 0,
+            isAutoSleeping: false,
+
+            // State Audio & Menyanyi
+            audioActive: false,
+            audioSourceType: 'none', // none | demo | mic | system | file | lively
+            isSinging: false,
+            singHoldTimer: 0,
+            volume: 0,
+            bass: 0,
+            vocal: 0,
+            treble: 0,
+            noteSpawnCooldown: 0,
+
+            // Judul Lagu & Lirik Tersinkronisasi
+            trackTitle: 'Reachy Lo-Fi Groove',
+            trackArtist: 'Web3Radio Synth · Live Desktop',
+            currentLyric: '',
+            lrcLines: []
+        };
+
+        // Sembunyikan dock kontrol bawah secara default di lingkungan Tauri agar desktop bersih
+        if (isTauriEnv) {
+            state.dockHidden = true;
+            controlDock.classList.add('hidden');
+        }
+
+        // Opsi Timer Tidur Otomatis (dalam detik)
+        const AUTO_SLEEP_OPTIONS = [
+            { sec: 120, label: '2m',  desc: 'Tidur otomatis setelah 2 menit diam' },
+            { sec: 300, label: '5m',  desc: 'Tidur otomatis setelah 5 menit diam' },
+            { sec: 15,  label: '15d', desc: 'Mode uji cepat: tidur setelah 15 detik diam' },
+            { sec: 0,   label: 'Off', desc: 'Tidur otomatis dimatikan' }
+        ];
+
+        // Lirik bawaan untuk Demo Musik Synth
+        const DEMO_LYRICS = [
+            '♪ Malam tenang di depan layar laptopmu... ♪',
+            '♫ Reachy menari mengikuti irama synth biru ♫',
+            '♪ Setiap klik mengubah rasa dan cahaya ♪',
+            '♬ Biarkan musik mengalir menemani karyamu ♬',
+            '♪ Bass berdetak lembut di ruang digital ♪',
+            '♫ Antena menangkap frekuensi harmoni ♫',
+            '♪ Tetap fokus, santai, dan terus berkreasi ♪',
+            '♬ Reachy Mini selalu siap di desktopmu~ ♬'
+        ];
+        let demoLyricStep = 0;
+
+        // =========================================================================
+        // 1. JAM & TANGGAL LIVE DESKTOP + NOW PLAYING & PARSER LIRIK .LRC
+        // =========================================================================
+        const clockTimeEl = document.getElementById('clock-time');
+        const clockDateEl = document.getElementById('clock-date');
+
+        function updateDesktopClock() {
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            clockTimeEl.textContent = `${hh}:${mm}`;
+
+            const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+            const months = [
+                'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+                'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+            ];
+            clockDateEl.textContent = `${days[now.getDay()]}, ${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
+        }
+        updateDesktopClock();
+        setInterval(updateDesktopClock, 5000);
+
+        function setNowPlaying(title, artist, lyric = '') {
+            state.trackTitle = title;
+            state.trackArtist = artist;
+            npTitleEl.textContent = title;
+            npArtistEl.textContent = artist;
+            if (lyric) updateLyricDisplay(lyric);
+        }
+
+        function updateLyricDisplay(text) {
+            if (!text || text === state.currentLyric) return;
+            state.currentLyric = text;
+            npLyricEl.textContent = text;
+            npLyricEl.classList.remove('lyric-pop');
+            void npLyricEl.offsetWidth;
+            npLyricEl.classList.add('lyric-pop');
+        }
+
+        function syncNowPlayingVisibility() {
+            const visible = state.audioActive && !state.cleanMode;
+            nowPlayingCard.classList.toggle('opacity-0', !visible);
+            nowPlayingCard.classList.toggle('translate-y-3', !visible);
+            nowPlayingCard.classList.toggle('opacity-100', visible);
+            nowPlayingCard.classList.toggle('translate-y-0', visible);
+        }
+
+        function parseLRC(rawText) {
+            const lines = rawText.split(/\r?\n/);
+            const parsed = [];
+            const timeRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+            for (const line of lines) {
+                const text = line.replace(timeRegex, '').trim();
+                if (!text) continue;
+                let match;
+                timeRegex.lastIndex = 0;
+                while ((match = timeRegex.exec(line)) !== null) {
+                    const min = parseInt(match[1], 10);
+                    const sec = parseInt(match[2], 10);
+                    const ms = match[3] ? parseInt(match[3].padEnd(3, '0'), 10) / 1000 : 0;
+                    parsed.push({ time: min * 60 + sec + ms, text });
+                }
+            }
+            return parsed.sort((a, b) => a.time - b.time);
+        }
+
+        // =========================================================================
+        // 2. AUDIO ENGINE: DEMO SYNTH, MIC, SYSTEM AUDIO, MP3 & LIVELY WALLPAPER
+        // =========================================================================
+        let audioCtx = null;
+        let analyser = null;
+        let freqData = null;
+        let activeMediaStream = null;
+        let activeMediaNode = null;
+        let fileSourceNode = null;
+        let demoInterval = null;
+        let demoStep = 0;
+        let livelyLevels = null;
+        let livelyTimeout = null;
+
+        function ensureAudioContext() {
+            if (!audioCtx) {
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                if (!Ctx) return null;
+                audioCtx = new Ctx();
+                analyser = audioCtx.createAnalyser();
+                analyser.fftSize = 256;
+                analyser.smoothingTimeConstant = 0.78;
+                freqData = new Uint8Array(analyser.frequencyBinCount);
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+            return audioCtx;
+        }
+
+        function playChirp() {
+            if (!state.sfxEnabled) return;
+            try {
+                const ctx = ensureAudioContext();
+                if (!ctx) return;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                const now = ctx.currentTime;
+                osc.frequency.setValueAtTime(520 + Math.random() * 140, now);
+                osc.frequency.exponentialRampToValueAtTime(880 + Math.random() * 180, now + 0.08);
+                gain.gain.setValueAtTime(0.045, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.14);
+            } catch (e) {}
+        }
+
+        function stopAllMusicSources() {
+            if (demoInterval) {
+                clearInterval(demoInterval);
+                demoInterval = null;
+            }
+            if (activeMediaStream) {
+                activeMediaStream.getTracks().forEach((tr) => tr.stop());
+                activeMediaStream = null;
+            }
+            if (activeMediaNode) {
+                try { activeMediaNode.disconnect(); } catch (e) {}
+                activeMediaNode = null;
+            }
+            if (!localAudioPlayer.paused) {
+                localAudioPlayer.pause();
+            }
+
+            state.audioActive = false;
+            state.audioSourceType = 'none';
+            state.isSinging = false;
+            state.volume = 0;
+            state.bass = 0;
+            state.vocal = 0;
+            state.treble = 0;
+
+            document.getElementById('demo-music-label').textContent = 'Demo Musik';
+            audioMeterBadge.classList.add('hidden');
+            controlDock.classList.remove('active-audio');
+            syncNowPlayingVisibility();
+            updateModeIndicator();
+        }
+
+        function setAudioSourceUI(type, label) {
+            state.audioActive = true;
+            state.audioSourceType = type;
+            audioSourceLabel.textContent = label;
+            audioMeterBadge.classList.remove('hidden');
+            controlDock.classList.add('active-audio');
+            syncNowPlayingVisibility();
+        }
+
+        // Sumber 1: Demo Lo-Fi Synth Groove Bawaan
+        function toggleDemoMusic() {
+            if (state.audioSourceType === 'demo') {
+                stopAllMusicSources();
+                showToast('⏹️ Demo musik dihentikan');
+                return;
+            }
+            stopAllMusicSources();
+            const ctx = ensureAudioContext();
+            if (!ctx) return;
+
+            const masterGain = ctx.createGain();
+            masterGain.gain.value = 0.24;
+            masterGain.connect(analyser);
+            analyser.connect(ctx.destination);
+
+            const chords = [
+                [261.63, 329.63, 392.00, 493.88], // Cmaj7
+                [220.00, 261.63, 329.63, 392.00], // Am7
+                [174.61, 220.00, 261.63, 329.63], // Fmaj7
+                [196.00, 246.94, 293.66, 392.00]  // G6
+            ];
+            const melody = [523.25, 659.25, 587.33, 493.88, 523.25, 783.99, 659.25, 587.33];
+
+            demoStep = 0;
+            demoLyricStep = 0;
+            setNowPlaying('Reachy Lo-Fi Groove', 'Web3Radio Synth · 112 BPM', DEMO_LYRICS[0]);
+
+            const triggerBeat = () => {
+                if (state.audioSourceType !== 'demo') return;
+                const now = ctx.currentTime;
+
+                // Kick drum pada ketukan 0, 2, 4, 6
+                if (demoStep % 2 === 0) {
+                    const kickOsc = ctx.createOscillator();
+                    const kickGain = ctx.createGain();
+                    kickOsc.type = 'sine';
+                    kickOsc.frequency.setValueAtTime(140, now);
+                    kickOsc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+                    kickGain.gain.setValueAtTime(0.95, now);
+                    kickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+                    kickOsc.connect(kickGain);
+                    kickGain.connect(masterGain);
+                    kickOsc.start(now);
+                    kickOsc.stop(now + 0.24);
+                }
+
+                // Warm chord pad setiap 4 ketukan
+                if (demoStep % 4 === 0) {
+                    const ch = chords[Math.floor(demoStep / 4) % chords.length];
+                    ch.forEach((f) => {
+                        const o = ctx.createOscillator();
+                        const g = ctx.createGain();
+                        o.type = 'triangle';
+                        o.frequency.setValueAtTime(f, now);
+                        g.gain.setValueAtTime(0.001, now);
+                        g.gain.linearRampToValueAtTime(0.14, now + 0.08);
+                        g.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+                        o.connect(g);
+                        g.connect(masterGain);
+                        o.start(now);
+                        o.stop(now + 1.05);
+                    });
+                }
+
+                // Lead melody vokal synth
+                const noteFreq = melody[demoStep % melody.length];
+                const leadOsc = ctx.createOscillator();
+                const leadGain = ctx.createGain();
+                leadOsc.type = 'sine';
+                leadOsc.frequency.setValueAtTime(noteFreq, now);
+                leadGain.gain.setValueAtTime(0.001, now);
+                leadGain.gain.linearRampToValueAtTime(0.32, now + 0.04);
+                leadGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+                leadOsc.connect(leadGain);
+                leadGain.connect(masterGain);
+                leadOsc.start(now);
+                leadOsc.stop(now + 0.38);
+
+                // Ganti baris lirik setiap 8 ketukan
+                if (demoStep % 8 === 0) {
+                    updateLyricDisplay(DEMO_LYRICS[demoLyricStep % DEMO_LYRICS.length]);
+                    demoLyricStep++;
+                }
+
+                demoStep++;
+            };
+
+            triggerBeat();
+            demoInterval = setInterval(triggerBeat, 268);
+            document.getElementById('demo-music-label').textContent = 'Stop Demo';
+            setAudioSourceUI('demo', 'Demo Synth · Menyanyi');
+            showToast('🎵 Demo musik aktif — Reachy mulai bernyanyi!');
+        }
+
+        // Sumber 2: Mikrofon Laptop (mendengar musik dari speaker / sekitar)
+        async function startMicMusic() {
+            if (state.audioSourceType === 'mic') {
+                stopAllMusicSources();
+                showToast('🎙️ Mode dengar mikrofon dimatikan');
+                return;
+            }
+            stopAllMusicSources();
+            try {
+                const ctx = ensureAudioContext();
+                activeMediaStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                activeMediaNode = ctx.createMediaStreamSource(activeMediaStream);
+                activeMediaNode.connect(analyser);
+                // Jangan connect ke ctx.destination agar tidak feedback/menggaung!
+                setNowPlaying('Mendengarkan Sekitar (Mic)', 'Live Audio Input · Laptop', '♪ Putar musik di speaker agar Reachy ikut bernyanyi ♪');
+                setAudioSourceUI('mic', 'Mic Aktif · Deteksi Musik');
+                showToast('🎙️ Mikrofon aktif — putar musik dan lihat Reachy bernyanyi!');
+            } catch (err) {
+                showToast('⚠️ Izin mikrofon ditolak atau tidak tersedia');
+            }
+        }
+
+        // Sumber 3: Audio Sistem / Tab YouTube / Spotify
+        async function startSystemAudio() {
+            if (state.audioSourceType === 'system') {
+                stopAllMusicSources();
+                showToast('🖥️ Tangkap audio sistem dimatikan');
+                return;
+            }
+            stopAllMusicSources();
+            try {
+                const ctx = ensureAudioContext();
+                activeMediaStream = await navigator.mediaDevices.getDisplayMedia({
+                    video: true,
+                    audio: true
+                });
+                const audioTracks = activeMediaStream.getAudioTracks();
+                if (!audioTracks || audioTracks.length === 0) {
+                    activeMediaStream.getTracks().forEach((tr) => tr.stop());
+                    activeMediaStream = null;
+                    showToast('⚠️ Centang "Bagikan audio tab/sistem" saat memilih layar');
+                    return;
+                }
+                activeMediaNode = ctx.createMediaStreamSource(new MediaStream(audioTracks));
+                activeMediaNode.connect(analyser);
+                audioTracks[0].onended = () => stopAllMusicSources();
+
+                setNowPlaying('Audio Sistem / Tab Browser', 'Live Stream Capture', '♫ Reachy bernyanyi mengikuti musik sistem Anda ♫');
+                setAudioSourceUI('system', 'Audio Sistem Aktif');
+                showToast('🖥️ Audio sistem terhubung!');
+            } catch (err) {
+                showToast('ℹ️ Pemilihan audio sistem dibatalkan');
+            }
+        }
+
+        // Sumber 4: File MP3/WAV Lokal + Dukungan Lirik .LRC
+        function handleLocalAudioFile(file) {
+            if (!file) return;
+            stopAllMusicSources();
+            const ctx = ensureAudioContext();
+            const url = URL.createObjectURL(file);
+            localAudioPlayer.src = url;
+            localAudioPlayer.crossOrigin = 'anonymous';
+
+            if (!fileSourceNode && ctx) {
+                fileSourceNode = ctx.createMediaElementSource(localAudioPlayer);
+                fileSourceNode.connect(analyser);
+                analyser.connect(ctx.destination);
+            }
+
+            // Parsing judul & artis dari nama file (format: Artis - Judul.mp3)
+            const cleanName = file.name.replace(/\.[^/.]+$/, '');
+            const parts = cleanName.split(' - ');
+            const artist = parts.length > 1 ? parts[0].trim() : 'Musik Lokal Laptop';
+            const title = parts.length > 1 ? parts.slice(1).join(' - ').trim() : cleanName;
+
+            localAudioPlayer.play().then(() => {
+                setNowPlaying(title, artist, state.lrcLines.length > 0 ? state.lrcLines[0].text : '♪ Memutar lagu lokal · Muat .LRC untuk lirik sinkron ♪');
+                setAudioSourceUI('file', `MP3: ${title.slice(0, 18)}`);
+                showToast(`📂 Memutar: ${title}`);
+            }).catch(() => {
+                showToast('⚠️ Gagal memutar file audio');
+            });
+        }
+
+        // Hook Native Lively Wallpaper / WASAPI Loopback (Windows Live Desktop)
+        window.livelyAudioListener = function (audioArray) {
+            if (!audioArray || audioArray.length === 0) return;
+            livelyLevels = audioArray;
+            if (!state.audioActive || state.audioSourceType === 'lively') {
+                setAudioSourceUI('lively', 'Lively System Audio');
+            }
+            if (livelyTimeout) clearTimeout(livelyTimeout);
+            livelyTimeout = setTimeout(() => {
+                if (state.audioSourceType === 'lively') {
+                    livelyLevels = null;
+                    stopAllMusicSources();
+                }
+            }, 3500);
+        };
+
+        window.livelyCurrentTrack = function (data) {
+            try {
+                const obj = typeof data === 'string' ? JSON.parse(data) : data;
+                if (obj && (obj.Title || obj.Artist)) {
+                    setNowPlaying(
+                        obj.Title || 'Now Playing',
+                        obj.Artist || 'System Media',
+                        '♪ Sedang diputar di Desktop Anda ♪'
+                    );
+                }
+            } catch (e) {}
+        };
+
+        // Analisis Spektrum Audio setiap frame
+        function sampleAudioSpectrum(dt) {
+            if (!state.audioActive) {
+                state.volume *= 0.85;
+                state.bass *= 0.85;
+                state.vocal *= 0.85;
+                state.treble *= 0.85;
+                state.isSinging = false;
+                return;
+            }
+
+            let bassSum = 0, vocalSum = 0, trebleSum = 0;
+
+            if (state.audioSourceType === 'lively' && livelyLevels) {
+                const n = livelyLevels.length;
+                for (let i = 0; i < n; i++) {
+                    const v = Math.min(1, livelyLevels[i]);
+                    if (i < n * 0.2) bassSum += v;
+                    else if (i < n * 0.6) vocalSum += v;
+                    else trebleSum += v;
+                }
+                state.bass = bassSum / Math.max(1, n * 0.2);
+                state.vocal = vocalSum / Math.max(1, n * 0.4);
+                state.treble = trebleSum / Math.max(1, n * 0.4);
+            } else if (analyser && freqData) {
+                analyser.getByteFrequencyData(freqData);
+                for (let i = 0; i < 10; i++) bassSum += freqData[i] / 255;
+                for (let i = 10; i < 42; i++) vocalSum += freqData[i] / 255;
+                for (let i = 42; i < 90; i++) trebleSum += freqData[i] / 255;
+                state.bass = bassSum / 10;
+                state.vocal = vocalSum / 32;
+                state.treble = trebleSum / 48;
+            }
+
+            const rawVol = Math.min(1, state.bass * 0.45 + state.vocal * 0.45 + state.treble * 0.25);
+            state.volume += (rawVol - state.volume) * Math.min(1, dt * 16);
+
+            // Deteksi apakah musik sedang terdengar (threshold dengan hold timer halus)
+            if (state.volume > 0.065) {
+                state.singHoldTimer = 0.85;
+                state.isSinging = true;
+            } else {
+                state.singHoldTimer = Math.max(0, state.singHoldTimer - dt);
+                if (state.singHoldTimer <= 0) state.isSinging = false;
+            }
+        }
+
+        // =========================================================================
+        // 3. PARTIKEL NOT MUSIK, TOAST, RIPPLE & INDIKATOR STATUS
+        // =========================================================================
+        let toastTimer = null;
+        function showToast(msg) {
+            toastText.textContent = msg;
+            toastBox.classList.remove('hidden', 'toast-anim');
+            void toastBox.offsetWidth;
+            toastBox.classList.add('toast-anim');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toastBox.classList.add('hidden'), 1850);
+        }
+
+        function spawnClickRipple(x, y, color) {
+            const r = document.createElement('div');
+            r.className = 'desktop-ripple';
+            r.style.left = `${x}px`;
+            r.style.top = `${y}px`;
+            r.style.borderColor = color;
+            document.body.appendChild(r);
+            setTimeout(() => r.remove(), 680);
+        }
+
+        const NOTE_SYMBOLS = ['♪', '♫', '♬', '♩'];
+        function spawnMusicNote(color) {
+            const note = document.createElement('span');
+            note.className = 'music-note-particle text-xl sm:text-2xl';
+            note.textContent = NOTE_SYMBOLS[Math.floor(Math.random() * NOTE_SYMBOLS.length)];
+            note.style.color = color;
+            const side = Math.random() > 0.5 ? 1 : -1;
+            const startX = side * (95 + Math.random() * 55);
+            const startY = -30 + (Math.random() - 0.5) * 60;
+            note.style.left = `calc(50% + ${startX}px)`;
+            note.style.top = `calc(50% + ${startY}px)`;
+            note.style.setProperty('--tx', `${side * (25 + Math.random() * 45)}px`);
+            notesContainer.appendChild(note);
+            setTimeout(() => note.remove(), 1850);
+        }
+
+        function updateModeIndicator() {
+            const cur = EXPRESSIONS[state.exprIndex];
+            musicHeadphones.setAttribute('opacity', state.isSinging ? '1' : '0');
+
+            if (state.isPaused) {
+                modeLabel.textContent = '⏸️ Animasi Dijeda · Klik Tray untuk Lanjut';
+                modeDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+            } else if (state.isSinging) {
+                modeLabel.textContent = `🎵 Menyanyi · ${state.trackTitle.slice(0, 22)}`;
+                modeDot.className = 'w-2 h-2 rounded-full bg-fuchsia-400 shadow-[0_0_10px_#e879f9] animate-pulse';
+            } else if (state.isAutoSleeping) {
+                modeLabel.textContent = '😴 Tidur Otomatis · Gerakkan Kursor untuk Bangun';
+                modeDot.className = 'w-2 h-2 rounded-full bg-slate-400';
+            } else {
+                modeLabel.textContent = `${cur.emoji} ${cur.name} · Klik Desktop untuk Ganti`;
+                modeDot.className = 'w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]';
+            }
+        }
+
+        // =========================================================================
+        // 4. RENDER WAJAH OLED (MATA, MULUT MENYANYI, EKSPRESI & EFEK)
+        // =========================================================================
+        function getActiveColor(t) {
+            if (state.isSinging) {
+                return `hsl(${(t * 95 + state.bass * 60) % 360}, 95%, 66%)`;
+            }
+            if (state.isAutoSleeping) return '#94a3b8';
+            if (state.expression === 'dance') {
+                return `hsl(${(t * 125) % 360}, 95%, 65%)`;
+            }
+            return EXPRESSIONS[state.exprIndex].color || '#38bdf8';
+        }
+
+        function renderFace(t) {
+            const color = getActiveColor(t);
+            const expr = state.isAutoSleeping ? 'sleep' : state.expression;
+            const open = Math.max(0.08, 1 - state.blinkVal * 0.92);
+
+            // Mata mengikuti kursor lebih responsif
+            const lookMult = state.isAutoSleeping ? 0.1 : 1;
+            const lookX = state.cursorX * 11 * lookMult;
+            const lookY = state.cursorY * 7.5 * lookMult;
+
+            // Sinkronkan warna aura, LED dagu & ujung antena
+            chinLed.setAttribute('stroke', color);
+            if (state.isSinging) {
+                antTipL.setAttribute('fill', color);
+                antTipR.setAttribute('fill', color);
+                ambientAura.style.background = `radial-gradient(circle, ${color} 0%, transparent 70%)`;
+                ambientAura.style.transform = `scale(${(1 + state.bass * 0.25).toFixed(3)})`;
+                ambientAura.style.opacity = (0.35 + state.volume * 0.35).toFixed(2);
+            } else {
+                antTipL.setAttribute('fill', '#f97316');
+                antTipR.setAttribute('fill', '#f97316');
+                ambientAura.style.background = `radial-gradient(circle, ${color} 0%, transparent 70%)`;
+                ambientAura.style.transform = 'scale(1)';
+                ambientAura.style.opacity = state.isAutoSleeping ? '0.18' : '0.32';
+            }
+
+            const showBlush = state.isSinging || ['happy', 'laugh', 'love', 'wink', 'dance'].includes(expr);
+            faceBlush.setAttribute('opacity', showBlush ? '0.9' : '0');
+
+            const lx = 160, rx = 260, ey = 190;
+            const mx = 210, my = 232;
+
+            let eyesSVG = '';
+            let mouthSVG = '';
+            let fxSVG = '';
+
+            // --- GAMBAR MATA ---
+            if (state.isSinging) {
+                // Saat menyanyi: mata ceria mengikuti kursor, sesekali melengkung bahagia saat nada tinggi
+                if (state.bass > 0.62) {
+                    const b = Math.sin(t * 14) * 2.5;
+                    eyesSVG = `
+                        <path d="M${lx - 20 + lookX * 0.4} ${ey + 8 + b} Q${lx + lookX * 0.4} ${ey - 18 + b} ${lx + 20 + lookX * 0.4} ${ey + 8 + b}" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="round"/>
+                        <path d="M${rx - 20 + lookX * 0.4} ${ey + 8 + b} Q${rx + lookX * 0.4} ${ey - 18 + b} ${rx + 20 + lookX * 0.4} ${ey + 8 + b}" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="round"/>
+                    `;
+                } else {
+                    const ry = ((20 + state.treble * 4) * open).toFixed(1);
+                    eyesSVG = `
+                        <ellipse cx="${(lx + lookX).toFixed(1)}" cy="${(ey + lookY).toFixed(1)}" rx="19" ry="${ry}" fill="${color}"/>
+                        <ellipse cx="${(rx + lookX).toFixed(1)}" cy="${(ey + lookY).toFixed(1)}" rx="19" ry="${ry}" fill="${color}"/>
+                        ${open > 0.35 ? `
+                            <circle cx="${(lx + lookX * 1.32).toFixed(1)}" cy="${(ey + lookY * 1.32).toFixed(1)}" r="7.5" fill="#020617"/>
+                            <circle cx="${(lx + lookX + 6).toFixed(1)}" cy="${(ey + lookY - 6).toFixed(1)}" r="4.2" fill="#ffffff"/>
+                            <circle cx="${(rx + lookX * 1.32).toFixed(1)}" cy="${(ey + lookY * 1.32).toFixed(1)}" r="7.5" fill="#020617"/>
+                            <circle cx="${(rx + lookX + 6).toFixed(1)}" cy="${(ey + lookY - 6).toFixed(1)}" r="4.2" fill="#ffffff"/>
+                        ` : ''}
+                    `;
+                }
+            } else if (expr === 'happy' || expr === 'dance') {
+                const bounce = expr === 'dance' ? Math.sin(t * 10) * 3 : 0;
+                eyesSVG = `
+                    <path d="M${lx - 20 + lookX * 0.4} ${ey + 8 + bounce} Q${lx + lookX * 0.4} ${ey - 18 + bounce} ${lx + 20 + lookX * 0.4} ${ey + 8 + bounce}" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="round"/>
+                    <path d="M${rx - 20 + lookX * 0.4} ${ey + 8 + bounce} Q${rx + lookX * 0.4} ${ey - 18 + bounce} ${rx + 20 + lookX * 0.4} ${ey + 8 + bounce}" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="round"/>
+                `;
+            } else if (expr === 'laugh') {
+                const sh = Math.sin(t * 20) * 2;
+                eyesSVG = `
+                    <path d="M${lx - 18} ${ey - 12 + sh} L${lx + 12} ${ey + sh} L${lx - 18} ${ey + 12 + sh}" fill="none" stroke="${color}" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M${rx + 18} ${ey - 12 + sh} L${rx - 12} ${ey + sh} L${rx + 18} ${ey + 12 + sh}" fill="none" stroke="${color}" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+                `;
+            } else if (expr === 'love') {
+                const s = 1 + Math.sin(t * 7.5) * 0.09;
+                const heartPath = (cx, cy) =>
+                    `<g transform="translate(${(cx + lookX * 0.5).toFixed(1)},${(cy + lookY * 0.5).toFixed(1)}) scale(${s.toFixed(3)})">
+                        <path d="M0 14 C-24 -4 -16 -24 0 -8 C16 -24 24 -4 0 14 Z" fill="${color}"/>
+                     </g>`;
+                eyesSVG = heartPath(lx, ey + 2) + heartPath(rx, ey + 2);
+            } else if (expr === 'wink') {
+                eyesSVG = `
+                    <ellipse cx="${(lx + lookX * 0.8).toFixed(1)}" cy="${(ey + lookY * 0.8).toFixed(1)}" rx="19" ry="21" fill="${color}"/>
+                    <circle cx="${(lx + lookX + 6).toFixed(1)}" cy="${(ey + lookY - 6).toFixed(1)}" r="5" fill="#ffffff"/>
+                    <path d="M${rx + 16} ${ey - 10} L${rx - 14} ${ey} L${rx + 16} ${ey + 10}" fill="none" stroke="${color}" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+                `;
+            } else if (expr === 'surprised') {
+                const p = 1 + Math.sin(t * 12) * 0.04;
+                eyesSVG = `
+                    <circle cx="${lx}" cy="${ey}" r="${(21 * p).toFixed(1)}" fill="none" stroke="${color}" stroke-width="6.5"/>
+                    <circle cx="${(lx + lookX * 0.6).toFixed(1)}" cy="${(ey + lookY * 0.6).toFixed(1)}" r="6.5" fill="${color}"/>
+                    <circle cx="${rx}" cy="${ey}" r="${(21 * p).toFixed(1)}" fill="none" stroke="${color}" stroke-width="6.5"/>
+                    <circle cx="${(rx + lookX * 0.6).toFixed(1)}" cy="${(ey + lookY * 0.6).toFixed(1)}" r="6.5" fill="${color}"/>
+                `;
+            } else if (expr === 'angry') {
+                eyesSVG = `
+                    <path d="M${lx - 20} ${ey - 6} L${lx + 18} ${ey + 4} A18 18 0 0 1 ${lx - 20} ${ey - 6} Z" fill="${color}"/>
+                    <path d="M${rx + 20} ${ey - 6} L${rx - 18} ${ey + 4} A18 18 0 0 0 ${rx + 20} ${ey - 6} Z" fill="${color}"/>
+                    <line x1="${lx - 22}" y1="${ey - 14}" x2="${lx + 20}" y2="${ey - 2}" stroke="${color}" stroke-width="5.5" stroke-linecap="round"/>
+                    <line x1="${rx + 22}" y1="${ey - 14}" x2="${rx - 20}" y2="${ey - 2}" stroke="${color}" stroke-width="5.5" stroke-linecap="round"/>
+                `;
+            } else if (expr === 'sad') {
+                eyesSVG = `
+                    <ellipse cx="${(lx + lookX * 0.4).toFixed(1)}" cy="${ey + 4}" rx="18" ry="${(16 * open).toFixed(1)}" fill="${color}"/>
+                    <ellipse cx="${(rx + lookX * 0.4).toFixed(1)}" cy="${ey + 4}" rx="18" ry="${(16 * open).toFixed(1)}" fill="${color}"/>
+                    <line x1="${lx - 22}" y1="${ey - 6}" x2="${lx + 18}" y2="${ey - 16}" stroke="#020617" stroke-width="11"/>
+                    <line x1="${rx + 22}" y1="${ey - 6}" x2="${rx - 18}" y2="${ey - 16}" stroke="#020617" stroke-width="11"/>
+                    <circle cx="${lx - 5}" cy="${ey + 10}" r="4" fill="#e0f2fe"/>
+                    <circle cx="${rx + 5}" cy="${ey + 10}" r="4" fill="#e0f2fe"/>
+                `;
+            } else if (expr === 'sleep') {
+                const z1 = (t * 0.65) % 1;
+                const z2 = (t * 0.65 + 0.5) % 1;
+                eyesSVG = `
+                    <path d="M${lx - 18} ${ey} Q${lx} ${ey + 14} ${lx + 18} ${ey}" fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round"/>
+                    <path d="M${rx - 18} ${ey} Q${rx} ${ey + 14} ${rx + 18} ${ey}" fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round"/>
+                `;
+                fxSVG = `
+                    <text x="${(282 + z1 * 14).toFixed(1)}" y="${(175 - z1 * 22).toFixed(1)}" fill="${color}" font-size="16" font-weight="700" opacity="${(1 - z1).toFixed(2)}">Z</text>
+                    <text x="${(294 + z2 * 12).toFixed(1)}" y="${(186 - z2 * 18).toFixed(1)}" fill="${color}" font-size="12" font-weight="700" opacity="${(1 - z2).toFixed(2)}">z</text>
+                `;
+            } else if (expr === 'dizzy') {
+                const ang = (t * 280) % 360;
+                eyesSVG = `
+                    <g transform="translate(${lx},${ey}) rotate(${ang.toFixed(1)})">
+                        <path d="M0 0 C5 -5 12 0 10 8 C7 17 -8 18 -14 8 C-20 -4 -10 -19 5 -18" fill="none" stroke="${color}" stroke-width="4.5" stroke-linecap="round"/>
+                    </g>
+                    <g transform="translate(${rx},${ey}) rotate(${(-ang).toFixed(1)})">
+                        <path d="M0 0 C5 -5 12 0 10 8 C7 17 -8 18 -14 8 C-20 -4 -10 -19 5 -18" fill="none" stroke="${color}" stroke-width="4.5" stroke-linecap="round"/>
+                    </g>
+                `;
+            } else if (expr === 'cool') {
+                eyesSVG = `
+                    <rect x="${(lx - 24 + lookX * 0.5).toFixed(1)}" y="${(ey - 10 + lookY * 0.4).toFixed(1)}" width="48" height="${(20 * open).toFixed(1)}" rx="7" fill="${color}"/>
+                    <rect x="${(rx - 24 + lookX * 0.5).toFixed(1)}" y="${(ey - 10 + lookY * 0.4).toFixed(1)}" width="48" height="${(20 * open).toFixed(1)}" rx="7" fill="${color}"/>
+                    <rect x="${(lx - 18 + lookX * 0.5).toFixed(1)}" y="${(ey - 6 + lookY * 0.4).toFixed(1)}" width="32" height="4" rx="2" fill="#ffffff" opacity="0.5"/>
+                    <rect x="${(rx - 18 + lookX * 0.5).toFixed(1)}" y="${(ey - 6 + lookY * 0.4).toFixed(1)}" width="32" height="4" rx="2" fill="#ffffff" opacity="0.5"/>
+                `;
+            } else if (expr === 'curious') {
+                const ryL = (22 * open).toFixed(1);
+                const ryR = (14 * open).toFixed(1);
+                eyesSVG = `
+                    <ellipse cx="${(lx + lookX).toFixed(1)}" cy="${(ey + lookY).toFixed(1)}" rx="20" ry="${ryL}" fill="${color}"/>
+                    <ellipse cx="${(rx + lookX).toFixed(1)}" cy="${(ey + lookY + 2).toFixed(1)}" rx="17" ry="${ryR}" fill="${color}"/>
+                    ${open > 0.35 ? `
+                        <circle cx="${(lx + lookX * 1.3).toFixed(1)}" cy="${(ey + lookY * 1.3).toFixed(1)}" r="7" fill="#020617"/>
+                        <circle cx="${(lx + lookX + 6).toFixed(1)}" cy="${(ey + lookY - 6).toFixed(1)}" r="3.8" fill="#ffffff"/>
+                        <circle cx="${(rx + lookX * 1.3).toFixed(1)}" cy="${(ey + lookY * 1.3 + 2).toFixed(1)}" r="5.5" fill="#020617"/>
+                        <circle cx="${(rx + lookX + 5).toFixed(1)}" cy="${(ey + lookY - 3).toFixed(1)}" r="3" fill="#ffffff"/>
+                    ` : ''}
+                    <path d="M${lx - 20} ${ey - 26} Q${lx} ${ey - 34} ${lx + 20} ${ey - 25}" fill="none" stroke="${color}" stroke-width="4.5" stroke-linecap="round"/>
+                `;
+            } else {
+                const ry = (20 * open).toFixed(1);
+                eyesSVG = `
+                    <ellipse cx="${(lx + lookX).toFixed(1)}" cy="${(ey + lookY).toFixed(1)}" rx="19" ry="${ry}" fill="${color}"/>
+                    <ellipse cx="${(rx + lookX).toFixed(1)}" cy="${(ey + lookY).toFixed(1)}" rx="19" ry="${ry}" fill="${color}"/>
+                    ${open > 0.35 ? `
+                        <circle cx="${(lx + lookX * 1.35).toFixed(1)}" cy="${(ey + lookY * 1.35).toFixed(1)}" r="7.5" fill="#020617"/>
+                        <circle cx="${(lx + lookX + 6).toFixed(1)}" cy="${(ey + lookY - 6).toFixed(1)}" r="4" fill="#ffffff"/>
+                        <circle cx="${(rx + lookX * 1.35).toFixed(1)}" cy="${(ey + lookY * 1.35).toFixed(1)}" r="7.5" fill="#020617"/>
+                        <circle cx="${(rx + lookX + 6).toFixed(1)}" cy="${(ey + lookY - 6).toFixed(1)}" r="4" fill="#ffffff"/>
+                    ` : ''}
+                `;
+            }
+
+            // --- GAMBAR MULUT (Prioritaskan animasi menyanyi saat musik aktif) ---
+            if (state.isSinging) {
+                // Mulut menyanyi ekspresif: membuka oval/bulat sinkron vokal & ketukan musik
+                const openH = 7 + Math.min(26, (state.vocal * 34 + state.bass * 12) * (0.7 + Math.abs(Math.sin(t * 11)) * 0.45));
+                const openW = 14 + Math.min(18, state.volume * 24);
+                mouthSVG = `
+                    <ellipse cx="${(mx + lookX * 0.35).toFixed(1)}" cy="${(my + 2 + lookY * 0.25).toFixed(1)}" rx="${openW.toFixed(1)}" ry="${(openH * 0.55).toFixed(1)}" fill="${color}"/>
+                    ${openH > 15 ? `<ellipse cx="${(mx + lookX * 0.35).toFixed(1)}" cy="${(my + 2 + openH * 0.2 + lookY * 0.25).toFixed(1)}" rx="${(openW * 0.52).toFixed(1)}" ry="${(openH * 0.22).toFixed(1)}" fill="#fb7185"/>` : ''}
+                `;
+            } else if (expr === 'happy' || expr === 'dance') {
+                mouthSVG = `<path d="M${mx - 26} ${my - 4} Q${mx} ${my + 22} ${mx + 26} ${my - 4} Z" fill="${color}"/>`;
+            } else if (expr === 'laugh') {
+                const openM = 16 + Math.abs(Math.sin(t * 16)) * 8;
+                mouthSVG = `
+                    <path d="M${mx - 28} ${my - 6} Q${mx} ${my + openM + 6} ${mx + 28} ${my - 6} Z" fill="${color}"/>
+                    <ellipse cx="${mx}" cy="${(my + openM * 0.35).toFixed(1)}" rx="12" ry="5.5" fill="#fb7185"/>
+                `;
+            } else if (expr === 'curious') {
+                mouthSVG = `<ellipse cx="${mx + 6}" cy="${my + 2}" rx="8" ry="10" fill="none" stroke="${color}" stroke-width="5"/>`;
+            } else if (expr === 'love') {
+                mouthSVG = `<path d="M${mx - 20} ${my - 2} Q${mx - 10} ${my + 10} ${mx} ${my - 2} Q${mx + 10} ${my + 10} ${mx + 20} ${my - 2}" fill="none" stroke="${color}" stroke-width="5.5" stroke-linecap="round"/>`;
+            } else if (expr === 'wink') {
+                mouthSVG = `
+                    <path d="M${mx - 22} ${my - 3} Q${mx} ${my + 14} ${mx + 22} ${my - 3}" fill="none" stroke="${color}" stroke-width="5.5" stroke-linecap="round"/>
+                    <path d="M${mx + 2} ${my + 6} Q${mx + 12} ${my + 24} ${mx + 19} ${my + 4} Z" fill="#fb7185"/>
+                `;
+            } else if (expr === 'surprised') {
+                mouthSVG = `<ellipse cx="${mx}" cy="${my + 2}" rx="11" ry="14" fill="none" stroke="${color}" stroke-width="5.5"/>`;
+            } else if (expr === 'angry') {
+                mouthSVG = `<path d="M${mx - 22} ${my + 6} L${mx - 10} ${my - 3} L${mx} ${my + 4} L${mx + 10} ${my - 3} L${mx + 22} ${my + 6}" fill="none" stroke="${color}" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+            } else if (expr === 'sad') {
+                mouthSVG = `<path d="M${mx - 20} ${my + 10} Q${mx} ${my - 6} ${mx + 20} ${my + 10}" fill="none" stroke="${color}" stroke-width="5.5" stroke-linecap="round"/>`;
+            } else if (expr === 'sleep') {
+                const br = 5 + Math.sin(t * 1.6) * 2;
+                mouthSVG = `<circle cx="${mx}" cy="${my + 2}" r="${br.toFixed(1)}" fill="none" stroke="${color}" stroke-width="4.5"/>`;
+            } else if (expr === 'dizzy') {
+                mouthSVG = `<path d="M${mx - 22} ${my} Q${mx - 11} ${my - 9} ${mx} ${my} T${mx + 22} ${my}" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round"/>`;
+            } else if (expr === 'cool') {
+                mouthSVG = `<path d="M${mx - 18} ${my + 4} Q${mx + 4} ${my + 5} ${mx + 22} ${my - 6}" fill="none" stroke="${color}" stroke-width="5.5" stroke-linecap="round"/>`;
+            } else {
+                mouthSVG = `<path d="M${mx - 22 + lookX * 0.25} ${my - 2 + lookY * 0.2} Q${mx + lookX * 0.25} ${my + 13 + lookY * 0.2} ${mx + 22 + lookX * 0.25} ${my - 2 + lookY * 0.2}" fill="none" stroke="${color}" stroke-width="5.5" stroke-linecap="round"/>`;
+            }
+
+            eyesLayer.innerHTML = eyesSVG;
+            mouthLayer.innerHTML = mouthSVG;
+            fxLayer.innerHTML = fxSVG;
+        }
+
+        // =========================================================================
+        // 5. KANVAS LATAR BELAKANG (PARTIKEL AMBIEN & SPEKTRUM AUDIO MUSIK)
+        // =========================================================================
+        const bgParticles = [];
+        const PARTICLE_COUNT = 42;
+
+        function initBgParticles() {
+            bgParticles.length = 0;
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                bgParticles.push({
+                    x: Math.random() * bgCanvas.width,
+                    y: Math.random() * bgCanvas.height,
+                    r: 1 + Math.random() * 2.2,
+                    vx: (Math.random() - 0.5) * 14,
+                    vy: -6 - Math.random() * 14,
+                    alpha: 0.15 + Math.random() * 0.45
+                });
+            }
+        }
+
+        function resizeBgCanvas() {
+            bgCanvas.width = window.innerWidth;
+            bgCanvas.height = window.innerHeight;
+            if (bgParticles.length === 0) initBgParticles();
+        }
+        window.addEventListener('resize', resizeBgCanvas);
+
+        function drawBackgroundCanvas(t, dt, activeColor) {
+            const w = bgCanvas.width;
+            const h = bgCanvas.height;
+            bgCtx.clearRect(0, 0, w, h);
+
+            const speedMult = state.isSinging ? (1 + state.bass * 3.2) : (state.isAutoSleeping ? 0.35 : 1);
+            const isLightWp = document.body.classList.contains('wp-daylight');
+
+            for (let i = 0; i < bgParticles.length; i++) {
+                const p = bgParticles[i];
+                p.x += (p.vx + state.cursorX * 12) * dt * speedMult;
+                p.y += p.vy * dt * speedMult;
+
+                if (p.y < -10) { p.y = h + 10; p.x = Math.random() * w; }
+                if (p.x < -10) p.x = w + 10;
+                if (p.x > w + 10) p.x = -10;
+
+                bgCtx.beginPath();
+                bgCtx.arc(p.x, p.y, p.r * (state.isSinging ? 1 + state.treble * 0.6 : 1), 0, Math.PI * 2);
+                bgCtx.fillStyle = isLightWp
+                    ? `rgba(15, 23, 42, ${(p.alpha * 0.35).toFixed(2)})`
+                    : `rgba(226, 232, 240, ${p.alpha.toFixed(2)})`;
+                bgCtx.fill();
+            }
+
+            // Visualizer Spektrum Musik di bagian bawah layar saat audio aktif
+            if (state.audioActive && state.volume > 0.02) {
+                const barCount = 44;
+                const barW = Math.max(4, (w * 0.72) / barCount - 4);
+                const totalW = barCount * (barW + 4);
+                const startX = (w - totalW) / 2;
+
+                bgCtx.save();
+                bgCtx.fillStyle = activeColor;
+                bgCtx.globalAlpha = 0.28;
+
+                for (let i = 0; i < barCount; i++) {
+                    let level = 0;
+                    if (freqData && state.audioSourceType !== 'lively') {
+                        const bin = Math.min(freqData.length - 1, Math.floor((i / barCount) * 72));
+                        level = freqData[bin] / 255;
+                    } else if (livelyLevels && livelyLevels.length > 0) {
+                        const bin = Math.min(livelyLevels.length - 1, Math.floor((i / barCount) * livelyLevels.length * 0.8));
+                        level = Math.min(1, livelyLevels[bin]);
+                    } else {
+                        const wave = Math.abs(Math.sin(t * 7 + i * 0.45));
+                        level = state.volume * (0.4 + wave * 0.75);
+                    }
+                    const barH = Math.max(4, level * h * 0.22);
+                    const x = startX + i * (barW + 4);
+                    const y = h - barH;
+                    bgCtx.beginPath();
+                    if (bgCtx.roundRect) {
+                        bgCtx.roundRect(x, y, barW, barH, [4, 4, 0, 0]);
+                    } else {
+                        bgCtx.rect(x, y, barW, barH);
+                    }
+                    bgCtx.fill();
+                }
+                bgCtx.restore();
+            }
+        }
+
+        // =========================================================================
+        // 6. INTERAKSI DESKTOP: KLIK GANTI ANIMASI, KURSOR, AUTO-SLEEP & DOCK
+        // =========================================================================
+        function registerUserActivity(silent = false) {
+            state.idleSeconds = 0;
+            if (state.isAutoSleeping) {
+                state.isAutoSleeping = false;
+                state.clickBounce = 0.65;
+                updateModeIndicator();
+                if (!silent) {
+                    playChirp();
+                    showToast('☀️ Reachy terbangun!');
+                }
+            }
+        }
+
+        function triggerNextExpression(clientX, clientY) {
+            registerUserActivity(true);
+
+            state.exprIndex = (state.exprIndex + 1) % EXPRESSIONS.length;
+            const nextExpr = EXPRESSIONS[state.exprIndex];
+            state.expression = nextExpr.id;
+            state.clickBounce = 1.0;
+
+            spawnClickRipple(clientX, clientY, nextExpr.color);
+            playChirp();
+            updateModeIndicator();
+            showToast(`${nextExpr.emoji} ${nextExpr.name}`);
+        }
+
+        // Pelacakan Kursor & Sentuhan di seluruh layar
+        window.addEventListener('mousemove', (e) => {
+            state.cursorTargetX = (e.clientX / window.innerWidth) * 2 - 1;
+            state.cursorTargetY = (e.clientY / window.innerHeight) * 2 - 1;
+            registerUserActivity();
+        });
+        window.addEventListener('touchmove', (e) => {
+            if (e.touches && e.touches[0]) {
+                state.cursorTargetX = (e.touches[0].clientX / window.innerWidth) * 2 - 1;
+                state.cursorTargetY = (e.touches[0].clientY / window.innerHeight) * 2 - 1;
+                registerUserActivity();
+            }
+        }, { passive: true });
+
+        // Klik di mana saja pada area desktop -> ganti animasi bot!
+        desktopSurface.addEventListener('click', (e) => {
+            if (e.target.closest('#control-dock')) return;
+            triggerNextExpression(e.clientX, e.clientY);
+        });
+
+        // Tombol Sumber Musik & Lirik .LRC di Dock
+        document.getElementById('btn-demo-music').addEventListener('click', toggleDemoMusic);
+        document.getElementById('btn-mic-music').addEventListener('click', startMicMusic);
+        document.getElementById('btn-sys-audio').addEventListener('click', startSystemAudio);
+
+        document.getElementById('file-audio-input').addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) {
+                handleLocalAudioFile(e.target.files[0]);
+            }
+            e.target.value = '';
+        });
+
+        document.getElementById('file-lrc-input').addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                const raw = String(reader.result || '');
+                const parsed = parseLRC(raw);
+                if (parsed.length > 0) {
+                    state.lrcLines = parsed;
+                    updateLyricDisplay(parsed[0].text);
+                    showToast(`📝 ${parsed.length} baris lirik .LRC dimuat!`);
+                } else {
+                    const plainLines = raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+                    state.lrcLines = plainLines.map((txt, idx) => ({ time: idx * 4, text: txt }));
+                    if (plainLines.length > 0) updateLyricDisplay(plainLines[0]);
+                    showToast(`📝 ${plainLines.length} baris teks lirik dimuat!`);
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+        });
+
+        // Tombol Pengatur Waktu Auto-Sleep
+        document.getElementById('btn-autosleep').addEventListener('click', () => {
+            state.autoSleepOptionIdx = (state.autoSleepOptionIdx + 1) % AUTO_SLEEP_OPTIONS.length;
+            const opt = AUTO_SLEEP_OPTIONS[state.autoSleepOptionIdx];
+            document.getElementById('autosleep-label').textContent = opt.label;
+            state.idleSeconds = 0;
+            if (opt.sec === 0 && state.isAutoSleeping) registerUserActivity(true);
+            showToast(`😴 ${opt.desc}`);
+        });
+
+        // Tombol Ganti Tema Wallpaper Live Desktop
+        const WALLPAPERS = [
+            { cls: 'wp-aurora',   icon: '🌌', name: 'Aurora' },
+            { cls: 'wp-midnight', icon: '🌙', name: 'Midnight' },
+            { cls: 'wp-synth',    icon: '💜', name: 'Synthwave' },
+            { cls: 'wp-daylight', icon: '☀️', name: 'Daylight' }
+        ];
+        document.getElementById('btn-wallpaper').addEventListener('click', () => {
+            WALLPAPERS.forEach((wp) => document.body.classList.remove(wp.cls));
+            state.wpIdx = (state.wpIdx + 1) % WALLPAPERS.length;
+            const picked = WALLPAPERS[state.wpIdx];
+            document.body.classList.add(picked.cls);
+            document.getElementById('wp-icon').textContent = picked.icon;
+            showToast(`${picked.icon} Tema Latar: ${picked.name}`);
+        });
+
+        // Tombol Efek Suara Klik
+        document.getElementById('btn-sfx').addEventListener('click', () => {
+            state.sfxEnabled = !state.sfxEnabled;
+            document.getElementById('sfx-icon').textContent = state.sfxEnabled ? '🔊' : '🔇';
+            if (state.sfxEnabled) playChirp();
+        });
+
+        // Toggle visibilitas dock kontrol bawah (untuk desktop bersih & shortcut H / Tray)
+        function toggleDockVisibility(forceShow = null) {
+            state.dockHidden = forceShow !== null ? !forceShow : !state.dockHidden;
+            controlDock.classList.toggle('hidden', state.dockHidden || state.cleanMode);
+        }
+
+        // Tombol Mode Bersih (Sembunyikan Dock & Status untuk Live Wallpaper Murni)
+        function toggleCleanMode() {
+            if (isTauriEnv && state.dockHidden) {
+                state.dockHidden = false;
+                state.cleanMode = false;
+                controlDock.classList.remove('hidden');
+                document.getElementById('mode-pill').classList.remove('hidden');
+                syncNowPlayingVisibility();
+                showToast('🎛️ Dock kontrol ditampilkan');
+                return;
+            }
+            state.cleanMode = !state.cleanMode;
+            state.dockHidden = state.cleanMode;
+            controlDock.classList.toggle('hidden', state.cleanMode);
+            document.getElementById('mode-pill').classList.toggle('hidden', state.cleanMode);
+            syncNowPlayingVisibility();
+            if (state.cleanMode) {
+                showToast('👁️ Mode Wallpaper Murni (Tekan tombol H untuk menampilkan kontrol)');
+            }
+        }
+        document.getElementById('btn-clean-mode').addEventListener('click', toggleCleanMode);
+        window.addEventListener('keydown', (e) => {
+            registerUserActivity();
+            if (e.key.toLowerCase() === 'h') toggleCleanMode();
+        });
+
+        // =========================================================================
+        // 7. BRIDGE EVENT TAURI v2 (CURSOR, CLICK, IDLE, WASAPI, SMTC, TRAY)
+        // =========================================================================
+        function initTauriBridge() {
+            const listen = window.__TAURI__?.event?.listen;
+            if (!listen) return;
+
+            listen('desktop-cursor', ({ payload }) => {
+                if (!payload || typeof payload.x !== 'number' || typeof payload.y !== 'number') return;
+                state.cursorTargetX = payload.x;
+                state.cursorTargetY = payload.y;
+                if (state.isPaused) {
+                    state.cursorX = payload.x;
+                    state.cursorY = payload.y;
+                }
+            });
+
+            listen('desktop-click', ({ payload }) => {
+                const px = (payload && typeof payload.nx === 'number' ? payload.nx : 0.5) * window.innerWidth;
+                const py = (payload && typeof payload.ny === 'number' ? payload.ny : 0.5) * window.innerHeight;
+                triggerNextExpression(px, py);
+            });
+
+            listen('desktop-idle', ({ payload }) => {
+                if (!payload || typeof payload.idleSeconds !== 'number') return;
+                state.tauriManagedIdle = true;
+                state.idleSeconds = payload.idleSeconds;
+                const sleepOpt = AUTO_SLEEP_OPTIONS[state.autoSleepOptionIdx];
+
+                if (payload.idleSeconds < 2 && state.isAutoSleeping) {
+                    registerUserActivity(false);
+                } else if (sleepOpt.sec > 0 && !state.isSinging && !state.isAutoSleeping && payload.idleSeconds >= sleepOpt.sec) {
+                    state.isAutoSleeping = true;
+                    updateModeIndicator();
+                }
+            });
+
+            listen('audio-spectrum', ({ payload }) => {
+                if (!Array.isArray(payload)) return;
+                if (state.audioSourceType === 'none' || state.audioSourceType === 'lively') {
+                    window.livelyAudioListener(payload);
+                }
+            });
+
+            listen('now-playing', ({ payload }) => {
+                if (payload) {
+                    window.livelyCurrentTrack(payload);
+                }
+            });
+
+            listen('tray-next-expression', () => {
+                triggerNextExpression(window.innerWidth / 2, window.innerHeight / 2);
+            });
+
+            listen('tray-toggle-pause', ({ payload }) => {
+                state.isPaused = Boolean(payload);
+                updateModeIndicator();
+                showToast(state.isPaused ? '⏸️ Animasi dijeda' : '▶️ Animasi dilanjutkan');
+            });
+
+            listen('tray-toggle-dock', () => {
+                state.cleanMode = false;
+                document.getElementById('mode-pill').classList.remove('hidden');
+                toggleDockVisibility();
+                syncNowPlayingVisibility();
+                showToast(state.dockHidden ? '👁️ Dock kontrol disembunyikan' : '🎛️ Dock kontrol ditampilkan');
+            });
+        }
+
+        // =========================================================================
+        // 8. ANIMATION LOOP UTAMA (RINGAN, HALUS 60 FPS)
+        // =========================================================================
+        let lastTime = performance.now();
+        const startTime = performance.now();
+        let wasSinging = false;
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+            if (state.isPaused) return;
+            const t = (now - startTime) / 1000;
+
+            // 1. Sample audio untuk deteksi musik & animasi menyanyi
+            sampleAudioSpectrum(dt);
+            if (state.isSinging !== wasSinging) {
+                wasSinging = state.isSinging;
+                if (state.isSinging && state.isAutoSleeping) {
+                    registerUserActivity(true);
+                }
+                updateModeIndicator();
+            }
+
+            // 1B. Sinkronisasi Lirik .LRC untuk File MP3 Lokal
+            if (state.audioSourceType === 'file' && !localAudioPlayer.paused && state.lrcLines.length > 0) {
+                const curT = localAudioPlayer.currentTime;
+                let activeLine = state.lrcLines[0].text;
+                for (let i = 0; i < state.lrcLines.length; i++) {
+                    if (state.lrcLines[i].time <= curT) activeLine = state.lrcLines[i].text;
+                    else break;
+                }
+                updateLyricDisplay(activeLine);
+            }
+
+            // 1C. Hitung Timer Auto-Sleep saat Kursor Diam (jika tidak disinkronkan oleh Tauri global idle)
+            const sleepOpt = AUTO_SLEEP_OPTIONS[state.autoSleepOptionIdx];
+            if (!state.tauriManagedIdle && sleepOpt.sec > 0 && !state.isSinging && !state.isAutoSleeping) {
+                state.idleSeconds += dt;
+                if (state.idleSeconds >= sleepOpt.sec) {
+                    state.isAutoSleeping = true;
+                    updateModeIndicator();
+                }
+            }
+
+            // 2. Interpolasi halus posisi kursor
+            const curLerp = Math.min(1, dt * 10);
+            state.cursorX += (state.cursorTargetX - state.cursorX) * curLerp;
+            state.cursorY += (state.cursorTargetY - state.cursorY) * curLerp;
+
+            // 3. Hitung Target Gerakan Kepala & Antena (Selalu responsif pada kursor)
+            let targetX = state.cursorX * 22;
+            let targetY = Math.sin(t * 2.0) * 5 + state.cursorY * 12;
+            let targetRot = state.cursorX * 8.5;
+            let targetAntL = Math.sin(t * 2.4) * 9 - state.cursorX * 6;
+            let targetAntR = -Math.sin(t * 2.4 + 0.5) * 9 - state.cursorX * 6;
+
+            // Modifikasi animasi berdasarkan Mode Menyanyi atau Ekspresi aktif
+            if (state.isSinging) {
+                targetX += Math.sin(t * 4.2) * (10 + state.bass * 12);
+                targetY += -state.bass * 16 + Math.abs(Math.sin(t * 8.4)) * -6;
+                targetRot += Math.sin(t * 4.2) * (7 + state.bass * 8);
+                targetAntL = Math.sin(t * 10) * (18 + state.treble * 26) + state.bass * 14;
+                targetAntR = -Math.sin(t * 10) * (18 + state.treble * 26) - state.bass * 14;
+
+                state.noteSpawnCooldown -= dt;
+                if (state.noteSpawnCooldown <= 0 && state.volume > 0.14) {
+                    spawnMusicNote(getActiveColor(t));
+                    state.noteSpawnCooldown = Math.max(0.28, 0.72 - state.bass * 0.45);
+                }
+            } else {
+                const expr = state.isAutoSleeping ? 'sleep' : state.expression;
+                if (expr === 'happy') {
+                    targetY += -6 + Math.abs(Math.sin(t * 6.5)) * -8;
+                    targetRot += Math.sin(t * 3.5) * 5;
+                    targetAntL = Math.sin(t * 11) * 28;
+                    targetAntR = -Math.sin(t * 11) * 28;
+                } else if (expr === 'laugh') {
+                    targetY += Math.sin(t * 16) * 5;
+                    targetRot += Math.sin(t * 8) * 5;
+                    targetAntL = 18 + Math.sin(t * 14) * 18;
+                    targetAntR = -18 - Math.sin(t * 14) * 18;
+                } else if (expr === 'curious') {
+                    targetRot += 12;
+                    targetAntL = 26;
+                    targetAntR = -14;
+                } else if (expr === 'sleep') {
+                    targetX *= 0.25;
+                    targetY = 12 + Math.sin(t * 1.1) * 2;
+                    targetRot = 4;
+                    targetAntL = -38;
+                    targetAntR = 38;
+                } else if (expr === 'angry') {
+                    targetX += Math.sin(t * 24) * 2.5;
+                    targetY += 6;
+                    targetAntL = -30;
+                    targetAntR = 30;
+                } else if (expr === 'sad') {
+                    targetY += 10;
+                    targetRot += 5;
+                    targetAntL = -42;
+                    targetAntR = 42;
+                } else if (expr === 'dizzy') {
+                    targetX += Math.cos(t * 4) * 12;
+                    targetY += Math.sin(t * 4) * 8;
+                    targetRot += Math.sin(t * 4) * 12;
+                    targetAntL = Math.sin(t * 7) * 32;
+                    targetAntR = Math.cos(t * 7) * 32;
+                } else if (expr === 'nod') {
+                    targetY += Math.sin(t * 8) * 10;
+                    targetAntL = Math.sin(t * 8) * 16;
+                    targetAntR = -Math.sin(t * 8) * 16;
+                } else if (expr === 'dance') {
+                    targetX += Math.cos(t * 3.5) * 16;
+                    targetY += Math.sin(t * 7) * 9;
+                    targetRot += Math.sin(t * 3.5) * 11;
+                    targetAntL = Math.sin(t * 9) * 34;
+                    targetAntR = Math.cos(t * 9) * 34;
+                }
+            }
+
+            // Efek membal singkat saat desktop diklik
+            if (state.clickBounce > 0) {
+                state.clickBounce = Math.max(0, state.clickBounce - dt * 5.5);
+            }
+            const popScale = 1 + Math.sin(state.clickBounce * Math.PI) * 0.065 + (state.isSinging ? state.bass * 0.035 : 0);
+
+            // 4. Interpolasi Halus Transformasi Kepala
+            const lerp = Math.min(1, dt * 9.5);
+            state.headX += (targetX - state.headX) * lerp;
+            state.headY += (targetY - state.headY) * lerp;
+            state.headRot += (targetRot - state.headRot) * lerp;
+            state.antL += (targetAntL - state.antL) * lerp;
+            state.antR += (targetAntR - state.antR) * lerp;
+
+            // 5. Logika Kedipan Mata Otomatis
+            const blinkable = ['normal', 'curious', 'sad', 'cool', 'nod'];
+            if (!state.isBlinking && !state.isAutoSleeping && (blinkable.includes(state.expression) || state.isSinging)) {
+                state.nextBlink -= dt;
+                if (state.nextBlink <= 0) {
+                    state.isBlinking = true;
+                    state.blinkPhase = 0;
+                    state.nextBlink = 2.4 + Math.random() * 3.2;
+                }
+            }
+            if (state.isBlinking) {
+                state.blinkPhase += dt * 12;
+                state.blinkVal = Math.sin(Math.min(state.blinkPhase, Math.PI));
+                if (state.blinkPhase >= Math.PI) {
+                    state.isBlinking = false;
+                    state.blinkVal = 0;
+                }
+            } else {
+                state.blinkVal = 0;
+            }
+
+            // 6. Terapkan Transformasi ke SVG (Kepala + Parallax 2.5D Visor Wajah)
+            headGroup.setAttribute(
+                'transform',
+                `translate(${state.headX.toFixed(2)}, ${state.headY.toFixed(2)}) translate(210, 195) scale(${popScale.toFixed(3)}) translate(-210, -195) rotate(${state.headRot.toFixed(2)}, 210, 195)`
+            );
+
+            const parallaxMult = state.isAutoSleeping ? 0.15 : 1;
+            const faceShiftX = state.cursorX * 8.5 * parallaxMult;
+            const faceShiftY = state.cursorY * 5.0 * parallaxMult;
+            visorParallax.setAttribute('transform', `translate(${faceShiftX.toFixed(2)}, ${faceShiftY.toFixed(2)})`);
+
+            antennaLeft.setAttribute('transform', `translate(110, 128) rotate(${state.antL.toFixed(2)})`);
+            antennaRight.setAttribute('transform', `translate(310, 128) rotate(${state.antR.toFixed(2)})`);
+
+            const shadowRx = 86 - state.headY * 0.45;
+            floorShadow.setAttribute('rx', shadowRx.toFixed(1));
+            floorShadow.setAttribute('cx', (210 + state.headX * 0.55).toFixed(1));
+
+            // 7. Render Wajah OLED & Kanvas Latar
+            const activeColor = getActiveColor(t);
+            renderFace(t);
+            drawBackgroundCanvas(t, dt, activeColor);
+        }
+
+        // Inisialisasi saat seluruh halaman siap
+        window.onload = function () {
+            resizeBgCanvas();
+            initTauriBridge();
+            updateModeIndicator();
+            requestAnimationFrame(animate);
+        };
+    </script>
+</body>
+</html>

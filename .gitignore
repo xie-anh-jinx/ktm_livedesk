@@ -1,0 +1,11 @@
+# Rust / Tauri build artifacts
+/src-tauri/target/
+/target/
+Cargo.lock
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
