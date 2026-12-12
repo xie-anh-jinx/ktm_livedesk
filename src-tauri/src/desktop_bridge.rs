@@ -36,6 +36,7 @@ mod imp {
     use std::sync::{mpsc, OnceLock};
     use std::time::Duration;
     use tauri::{AppHandle, Emitter};
+    use windows::core::PCWSTR;
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::SystemInformation::GetTickCount;
@@ -171,7 +172,7 @@ mod imp {
         std::thread::Builder::new()
             .name("livedesk-mouse-hook".into())
             .spawn(move || unsafe {
-                let hmod = GetModuleHandleW(None)
+                let hmod = GetModuleHandleW(PCWSTR::null())
                     .map(|m| HINSTANCE(m.0))
                     .ok();
                 if let Ok(hook) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), hmod, 0) {

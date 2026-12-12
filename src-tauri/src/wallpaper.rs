@@ -7,7 +7,7 @@ mod imp {
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicIsize, Ordering};
     use tauri::WebviewWindow;
-    use windows::core::{w, BOOL};
+    use windows::core::{w, BOOL, PCWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, TRUE, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, InvalidateRect, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
@@ -33,8 +33,8 @@ mod imp {
 
     unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let state = &mut *(lparam.0 as *mut EnumState);
-        if FindWindowExW(Some(hwnd), None, w!("SHELLDLL_DefView"), None).is_ok() {
-            if let Ok(worker) = FindWindowExW(None, Some(hwnd), w!("WorkerW"), None) {
+        if FindWindowExW(Some(hwnd), None, w!("SHELLDLL_DefView"), PCWSTR::null()).is_ok() {
+            if let Ok(worker) = FindWindowExW(None, Some(hwnd), w!("WorkerW"), PCWSTR::null()) {
                 if !worker.0.is_null() {
                     state.worker_w = worker;
                     return BOOL(0);
@@ -67,7 +67,7 @@ mod imp {
     /// Spawns (if needed) and locates the `WorkerW` layer sitting behind desktop icons.
     fn find_worker_w() -> Result<HWND, String> {
         unsafe {
-            let progman = FindWindowW(w!("Progman"), None)
+            let progman = FindWindowW(w!("Progman"), PCWSTR::null())
                 .map_err(|e| format!("Failed to locate Progman window: {e}"))?;
 
             // Message 0x052C instructs Explorer to spawn the WorkerW wallpaper layer.
@@ -113,7 +113,9 @@ mod imp {
             }
 
             // Windows 11 24H2+ may nest WorkerW inside Progman directly.
-            if let Ok(child_worker) = FindWindowExW(Some(progman), None, w!("WorkerW"), None) {
+            if let Ok(child_worker) =
+                FindWindowExW(Some(progman), None, w!("WorkerW"), PCWSTR::null())
+            {
                 if !child_worker.0.is_null() {
                     return Ok(child_worker);
                 }
