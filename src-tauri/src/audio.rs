@@ -135,7 +135,7 @@ mod imp {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
     use tauri::{AppHandle, Emitter};
-    use windows::core::{Interface, GUID};
+    use windows::core::GUID;
     use windows::Win32::Media::Audio::{
         eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator,
         MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
@@ -194,11 +194,9 @@ mod imp {
                 .GetDefaultAudioEndpoint(eRender, eConsole)
                 .map_err(|e| format!("GetDefaultAudioEndpoint: {e}"))?;
 
-            let mut raw_client: *mut core::ffi::c_void = std::ptr::null_mut();
-            device
-                .Activate(CLSCTX_ALL.0, &IAudioClient::IID, Some(&mut raw_client))
+            let audio_client: IAudioClient = device
+                .Activate(CLSCTX_ALL, None)
                 .map_err(|e| format!("IMMDevice::Activate(IAudioClient): {e}"))?;
-            let audio_client = IAudioClient::from_raw(raw_client);
 
             let fmt_ptr = audio_client
                 .GetMixFormat()
